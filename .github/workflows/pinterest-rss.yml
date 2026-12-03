@@ -1,0 +1,63 @@
+name: Pinterest RSS — daily release
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 09:17 Europe/Istanbul; the second run retries failures without adding another batch.
+    - cron: '17 6,9 * * *'
+  push:
+    branches: [main]
+    paths:
+      - rss_builder.py
+      - baseline_ids.json
+      - test_rss_builder.py
+      - catalog_sample.xml
+      - .github/workflows/pinterest-rss.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pinterest-rss-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Verify release rules
+        run: python -m unittest discover -p 'test_*.py' -v
+      - name: Prepare RSS and durable history
+        run: python rss_builder.py
+      - name: Save history before publishing
+        run: |
+          git config user.name 'Kale Ofis RSS'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add state.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Record Pinterest RSS release history'
+            git push origin HEAD:main
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish product RSS
+        id: deployment
+        uses: actions/deploy-pages@v4
